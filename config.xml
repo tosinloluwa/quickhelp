@@ -1,5 +1,5 @@
 <?xml version='1.1' encoding='utf-8'?>
-<widget id="com.quickhelpnigeria2024.app" version="1.0.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+<widget id="com.quickhelpnigeria2024.app" version="1.5.0" android-versionCode="10500" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
     <name>QuickHelp_Nigeria</name>
     <description>Instant Help, Wherever, Whenever</description>
     <author email="admin@sylmultimedia.com" href="https://quickhelp.com.ng/">The QuickHelp Nigeria Team</author>
@@ -12,6 +12,8 @@
     <allow-intent href="mailto:*" />
     <allow-intent href="geo:*" />
     <platform name="android">
+        <preference name="android-targetSdkVersion" value="36" />
+        <preference name="android-compileSdkVersion" value="36" />
         <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/splash.png" />
         <preference name="AndroidWindowSplashScreenBackgroundColor" value="#FFFFFF" />
         <preference name="AndroidWindowSplashScreenDuration" value="3000" />
