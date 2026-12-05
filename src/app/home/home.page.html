@@ -1,9 +1,19 @@
 <ion-content [fullscreen]="true">
+  <section class="connection" *ngIf="!ready || loading || offline || error; else home" aria-labelledby="connection-title">
+    <img class="connection-logo" src="assets/logo12.png" alt="QuickHelp">
+    <img class="connection-avatar" src="assets/network-avatar.webp" alt="">
+    <div role="status">
+      <div *ngIf="!ready || loading" class="connection-spinner" aria-hidden="true"></div>
+      <h1 id="connection-title">{{ !ready || loading ? 'We are checking your network' : offline ? 'You’re offline' : 'We couldn’t connect' }}</h1>
+      <p>{{ !ready || loading ? 'This should only take a moment.' : offline ? 'Turn on mobile data or connect to Wi-Fi, then try again.' : error }}</p>
+    </div>
+    <button *ngIf="ready && !loading" class="connection-retry" type="button" (click)="retry()">Try again</button>
+    <button *ngIf="loading" class="connection-cancel" type="button" (click)="cancel()">Cancel</button>
+  </section>
+  <ng-template #home>
   <main class="qh" [class.dark]="theme === 'dark'">
     <div class="app">
       <header><img class="logo" src="assets/website-logo.png" alt="QuickHelp"><button class="theme" type="button" (click)="toggleTheme()" aria-label="Switch colour theme">◐</button></header>
-      <ng-container *ngIf="!ready"><div class="splash"><h2>Your community.<br>One conversation away.</h2><div class="spinner" aria-hidden="true"></div><p role="status">Opening QuickHelp…</p></div></ng-container>
-      <ng-container *ngIf="ready && !loading">
         <div class="eyebrow">Your community. Connected.</div><h1>Get <em>instant help</em><br>within your<br>community.</h1>
         <p>Shop locally, find services and get help.<br>All in one intelligent conversation.</p>
         <div class="chips"><span>Shop</span><span>Chat</span><span>Get help</span></div>
@@ -16,10 +26,7 @@
         <p class="fine">Already signed in? Continue with your website session.</p>
         <button class="button" type="button" (click)="open('auto','notifications')">Notifications</button>
         <div class="center"><button class="link" type="button" (click)="enableNotifications()">Enable notifications</button></div>
-        <p class="error" role="alert" *ngIf="error">{{ error }}</p>
-        <button class="button" type="button" *ngIf="error" (click)="retry()">Try again</button>
-      </ng-container>
-      <ng-container *ngIf="loading"><h2>Getting things ready.</h2><p role="status">Connecting to QuickHelp…</p><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div><div class="spinner" aria-hidden="true"></div><button class="button" type="button" (click)="cancel()">Cancel</button></ng-container>
     </div>
   </main>
+  </ng-template>
 </ion-content>

@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { IonContent, Platform } from '@ionic/angular/standalone';
 import OneSignal from 'onesignal-cordova-plugin';
 
-interface BrowserEvent { url?: string; data?: { type?: string; url?: string; player_id?: string; phone_number?: string; signed_out?: boolean }; }
+interface BrowserEvent { url?: string; code?: number; data?: { type?: string; url?: string; player_id?: string; phone_number?: string; signed_out?: boolean }; }
 interface AppBrowser {
   addEventListener(name: string, callback: (event: BrowserEvent, continueLoad?: (url: string) => void) => void): void;
   executeScript(details: { code: string }): void;
@@ -18,6 +18,8 @@ export class HomePage implements OnInit, OnDestroy {
   ready=false;
   loading=false;
   error='';
+  offline=false;
+  private view='auto';
   theme='light';
   private browser?: AppBrowser;
   private currentUrl='';
@@ -30,6 +32,12 @@ export class HomePage implements OnInit, OnDestroy {
   private destination='chat';
   private readonly origin='https://quickhelp.com.ng';
   private readonly resume=()=>this.injectBridge();
+  private readonly connectionLost=()=>this.zone.run(()=>{
+    if (!this.browser || this.loading) {
+      this.cancel();
+      this.offline=true;
+    }
+  });
   private readonly pushChange=(event: {current: {id?: string | null}})=>{this.subscriptionId=event.current.id||'';this.injectBridge();};
   private readonly pushClick=(event: {notification: {notificationId?: string;title?: string;body?: string;additionalData?: object}})=>{
     const notification=event.notification;
@@ -50,7 +58,9 @@ export class HomePage implements OnInit, OnDestroy {
   }
   ngOnInit(): void {
     this.platform.ready().then(()=>{
+      this.offline=navigator.onLine===false;
       this.ready=true;
+      window.addEventListener('offline',this.connectionLost);
       document.addEventListener('resume',this.resume);
       if(this.platform.is('cordova'))this.initPush();
     });
@@ -61,7 +71,13 @@ export class HomePage implements OnInit, OnDestroy {
   }
   open(view='welcome',next='chat'): void {
     if(!this.ready)return;
-    this.cancel();this.destination=next;this.error='';this.loading=true;
+    this.cancel();
+    this.view=view;
+    this.destination=next;
+    this.error='';
+    this.offline=navigator.onLine===false;
+    if(this.offline)return;
+    this.loading=true;
     const url=`${this.origin}/mobile/?view=${encodeURIComponent(view)}&next=${encodeURIComponent(next)}&theme=${this.theme}`;
     if(!this.platform.is('cordova')) {window.location.assign(url);return;}
     const plugin=this.plugin;
@@ -82,7 +98,19 @@ export class HomePage implements OnInit, OnDestroy {
       this.currentUrl=event.url||'';clearTimeout(this.timeout);ref.show();this.injectBridge();
       this.zone.run(()=>{this.loading=false;});
     });
-    ref.addEventListener('loaderror',()=>{if(this.browser!==ref)return;this.zone.run(()=>{this.cancel();this.error='We couldn’t reach QuickHelp. Check your connection and try again.';});});
+    ref.addEventListener('loaderror',event=>{
+      if(this.browser!==ref)return;
+      this.zone.run(()=>{
+        this.cancel();
+        // Android WebView reports -2 for host lookup and -6 for connect errors.
+        this.offline=navigator.onLine===false;
+        if(!this.offline){
+          this.error=event.code===-2||event.code===-6
+            ? 'Check your internet connection and try again.'
+            : 'We couldn’t reach QuickHelp. Please try again in a moment.';
+        }
+      });
+    });
     ref.addEventListener('exit',()=>{if(this.browser===ref){clearTimeout(this.timeout);this.browser=undefined;this.zone.run(()=>this.loading=false);}});
     ref.addEventListener('message',event=>{
       if(this.browser!==ref||!this.isAuthPage())return;
@@ -110,7 +138,7 @@ export class HomePage implements OnInit, OnDestroy {
     });
     this.timeout=setTimeout(()=>this.zone.run(()=>{if(this.browser===ref&&this.loading){this.cancel();this.error='QuickHelp took too long to respond. Please try again.';}}),20000);
   }
-  retry(): void {this.open('auto',this.destination);}
+  retry(): void {this.open(this.view,this.destination);}
   cancel(): void {clearTimeout(this.timeout);const ref=this.browser;this.browser=undefined;ref?.close();this.loading=false;this.currentUrl='';}
   private isAuthPage(): boolean {try{const url=new URL(this.currentUrl);return url.origin===this.origin&&['/mobile/','/mobile/index.php'].includes(url.pathname);}catch{return false;}}
   private injectBridge(): void {
@@ -128,7 +156,7 @@ export class HomePage implements OnInit, OnDestroy {
   }
   enableNotifications(): void {OneSignal.Notifications.requestPermission(true).catch(()=>undefined);}
   ngOnDestroy(): void {
-    this.cancel();document.removeEventListener('resume',this.resume);
+    this.cancel();window.removeEventListener('offline',this.connectionLost);document.removeEventListener('resume',this.resume);
     if(this.platform.is('cordova')){try{OneSignal.User.pushSubscription.removeEventListener('change',this.pushChange);OneSignal.Notifications.removeEventListener('click',this.pushClick);}catch{/* Optional native cleanup. */}}
   }
 }
