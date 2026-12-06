@@ -1,6 +1,6 @@
 {
   "name": "quickhelp_nigeria",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "author": "The QuickHelp Nigeria Team",
   "homepage": "https://quickhelp.com.ng/",
   "scripts": {
@@ -45,7 +45,7 @@
     "@types/jasmine": "~5.1.0",
     "@typescript-eslint/eslint-plugin": "^6.0.0",
     "@typescript-eslint/parser": "^6.0.0",
-    "cordova-android": "^14.0.1",
+    "cordova-android": "15.0.0",
     "cordova-plugin-device": "2.0.2",
     "cordova-plugin-dialogs": "^2.0.2",
     "cordova-plugin-ionic-keyboard": "^2.0.5",
