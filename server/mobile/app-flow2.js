@@ -136,9 +136,17 @@
             ...history.filter(item=>item&&item.id!==result.notification.id)].slice(0,100)));
         }
       }catch{}
-      bridge({type:'quickhelp-session-navigation',url:result.destination});
-      location.replace(result.destination);
+      const continueLink=document.createElement('a');
+      continueLink.className='button primary';
+      continueLink.href=result.destination;
+      continueLink.textContent=result.destination==='/chat.php'?'Open QuickHelp chat':'Open notifications';
+      button.after(continueLink);
+      button.hidden=true;
+      loading.remove();
+      error.textContent='';
+      // Leave a usable link in place if Android never follows the automatic navigation.
       navigating=true;
+      try { location.replace(result.destination); } catch {}
     }catch(e){
       error.textContent=e.name==='AbortError'
         ? 'Opening QuickHelp took too long. Please try again.'
