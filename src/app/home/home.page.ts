@@ -6,7 +6,7 @@ import OneSignal from 'onesignal-cordova-plugin';
 interface BrowserEvent { url?: string; code?: number; data?: { type?: string; url?: string; player_id?: string; phone_number?: string; signed_out?: boolean }; }
 interface AppBrowser {
   addEventListener(name: string, callback: (event: BrowserEvent, continueLoad?: (url: string) => void) => void): void;
-  executeScript(details: { code: string }): void;
+  executeScript(details: { code: string }, callback?: (result: unknown[]) => void): void;
   close(): void;
   show(): void;
 }
@@ -17,9 +17,10 @@ interface ClickedNotification { id: string; title: string; body: string; type: s
 export class HomePage implements OnInit, OnDestroy {
   ready=false;
   loading=false;
+  opening=false;
   error='';
   offline=false;
-  private view='auto';
+  private view='guest';
   theme='light';
   private browser?: AppBrowser;
   private currentUrl='';
@@ -62,9 +63,13 @@ export class HomePage implements OnInit, OnDestroy {
       this.ready=true;
       window.addEventListener('offline',this.connectionLost);
       document.addEventListener('resume',this.resume);
-      if(this.platform.is('cordova'))this.initPush();
+      if(this.platform.is('cordova')){
+        this.initPush();
+        this.open('guest');
+      }
     });
   }
+  get nativeApp(): boolean {return this.platform.is('cordova');}
   toggleTheme(): void {this.theme=this.theme==='light'?'dark':'light';try{localStorage.setItem('qh-theme',this.theme);}catch{/* Theme is optional storage. */}}
   private get plugin(): BrowserPlugin|undefined {
     return (window as unknown as {cordova?: {InAppBrowser?: BrowserPlugin}}).cordova?.InAppBrowser;
@@ -78,13 +83,18 @@ export class HomePage implements OnInit, OnDestroy {
     this.offline=navigator.onLine===false;
     if(this.offline)return;
     this.loading=true;
-    const url=`${this.origin}/mobile/?view=${encodeURIComponent(view)}&next=${encodeURIComponent(next)}&theme=${this.theme}`;
+    const url=view==='guest'
+      ? `${this.origin}/chat.php`
+      : `${this.origin}/mobile/app-flow2.php?view=${encodeURIComponent(view)}&next=${encodeURIComponent(next)}&theme=${this.theme}`;
     if(!this.platform.is('cordova')) {window.location.assign(url);return;}
     const plugin=this.plugin;
     if(!plugin){this.loading=false;this.error='This installation is missing the secure browser component. Please update the app.';return;}
     const ref=plugin.open(url,'_blank','location=no,hidden=yes,hardwareback=yes,zoom=no,beforeload=get,clearcache=no,clearsessioncache=no');
     this.browser=ref;
-    ref.addEventListener('loadstart',event=>{this.currentUrl=event.url||'';});
+    ref.addEventListener('loadstart',event=>{
+      if(this.browser!==ref)return;
+      this.currentUrl=event.url||'';
+    });
     ref.addEventListener('beforeload',(event,continueLoad)=>{
       try {
         const target=new URL(event.url||'');
@@ -95,8 +105,12 @@ export class HomePage implements OnInit, OnDestroy {
     });
     ref.addEventListener('loadstop',event=>{
       if(this.browser!==ref)return;
-      this.currentUrl=event.url||'';clearTimeout(this.timeout);ref.show();this.injectBridge();
-      this.zone.run(()=>{this.loading=false;});
+      this.currentUrl=event.url||'';
+      clearTimeout(this.timeout);
+      this.installExitBridge(ref);
+      ref.show();
+      this.injectBridge();
+      this.zone.run(()=>{this.loading=false;this.opening=false;});
     });
     ref.addEventListener('loaderror',event=>{
       if(this.browser!==ref)return;
@@ -111,9 +125,27 @@ export class HomePage implements OnInit, OnDestroy {
         }
       });
     });
-    ref.addEventListener('exit',()=>{if(this.browser===ref){clearTimeout(this.timeout);this.browser=undefined;this.zone.run(()=>this.loading=false);}});
+    ref.addEventListener('exit',()=>{if(this.browser===ref){clearTimeout(this.timeout);this.browser=undefined;this.zone.run(()=>{this.loading=false;this.opening=false;});}});
     ref.addEventListener('message',event=>{
-      if(this.browser!==ref||!this.isAuthPage())return;
+      if(this.browser!==ref)return;
+      if(event.data?.type==='quickhelp-exit'&&this.isQuickHelpHome()){
+        this.zone.run(()=>this.exitApp());
+        return;
+      }
+      if(event.data?.type==='quickhelp-signin'&&this.isQuickHelpHome()){
+        this.zone.run(()=>this.open('login'));
+        return;
+      }
+      if(!this.isAuthPage())return;
+      if(event.data?.type==='quickhelp-session-navigation'
+        &&(event.data.url==='/chat.php'||event.data.url==='/mobile/notifications.php')){
+        this.zone.run(()=>{
+          this.opening=true;
+          this.loading=true;
+          this.startLoadTimeout(ref);
+        });
+        return;
+      }
       if(event.data?.type==='push-linked'){
         const phone=event.data.phone_number||'';
         if(event.data.player_id!==this.subscriptionId||!/^234[789]\d{9}$/.test(phone))return;
@@ -136,11 +168,63 @@ export class HomePage implements OnInit, OnDestroy {
       if(event.data?.type!=='google'||!event.data.url)return;
       try {const target=new URL(event.data.url);if(target.origin==='https://accounts.google.com'&&target.pathname==='/o/oauth2/v2/auth')plugin.open(target.href,'_system');}catch{/* Invalid provider URL. */}
     });
-    this.timeout=setTimeout(()=>this.zone.run(()=>{if(this.browser===ref&&this.loading){this.cancel();this.error='QuickHelp took too long to respond. Please try again.';}}),20000);
+    this.startLoadTimeout(ref);
   }
   retry(): void {this.open(this.view,this.destination);}
-  cancel(): void {clearTimeout(this.timeout);const ref=this.browser;this.browser=undefined;ref?.close();this.loading=false;this.currentUrl='';}
-  private isAuthPage(): boolean {try{const url=new URL(this.currentUrl);return url.origin===this.origin&&['/mobile/','/mobile/index.php'].includes(url.pathname);}catch{return false;}}
+  cancel(): void {
+    clearTimeout(this.timeout);
+    const ref=this.browser;
+    this.browser=undefined;
+    ref?.close();
+    this.loading=false;
+    this.opening=false;
+    this.currentUrl='';
+  }
+  exitApp(): void {
+    const app=(navigator as Navigator & {app?: {exitApp(): void}}).app;
+    this.cancel();
+    app?.exitApp();
+  }
+  private startLoadTimeout(ref: AppBrowser): void {
+    clearTimeout(this.timeout);
+    this.timeout=setTimeout(()=>this.zone.run(()=>{
+      if(this.browser!==ref||!this.loading)return;
+      const opening=this.opening;
+      this.cancel();
+      this.error=opening
+        ? 'QuickHelp couldn’t open your session. Please try again.'
+        : 'QuickHelp took too long to respond. Please try again.';
+    }),20000);
+  }
+  private isQuickHelpPage(...paths: string[]): boolean {
+    try {
+      const url=new URL(this.currentUrl);
+      return url.origin===this.origin&&paths.includes(url.pathname);
+    } catch {return false;}
+  }
+  private isAuthPage(): boolean {return this.isQuickHelpPage('/mobile/app-flow2.php');}
+  private isQuickHelpHome(): boolean {return this.isQuickHelpPage('/','/index.php','/chat.php');}
+  private installExitBridge(ref: AppBrowser): void {
+    if(!this.isQuickHelpHome())return;
+    ref.executeScript({code:`(() => {
+      const bridge=window.webkit?.messageHandlers?.cordova_iab;
+      if(!bridge||window.qhExitBridgeInstalled)return;
+      window.qhExitBridgeInstalled=true;
+      document.addEventListener('click',event=>{
+        const target=event.target;
+        if(target.closest?.('#quitButton, #quitButtonNav, #quitButtonHeader')){
+          event.preventDefault();
+          bridge.postMessage(JSON.stringify({type:'quickhelp-exit'}));
+          return;
+        }
+        const control=target.closest?.('[onclick]');
+        if(control?.getAttribute('onclick')?.trim()!=="openModal('modal-login')")return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        bridge.postMessage(JSON.stringify({type:'quickhelp-signin'}));
+      },true);
+    })();`});
+  }
   private injectBridge(): void {
     if(!this.browser||!this.isAuthPage())return;
     this.browser.executeScript({code:`window.qhNativeDevice?.(${JSON.stringify(this.subscriptionId)});window.qhNativeNotification?.(${JSON.stringify(this.clickedNotification||null)});window.qhNativeStart?.();window.qhResume?.();`});

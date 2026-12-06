@@ -49,3 +49,5 @@ header{display:flex;align-items:center;justify-content:space-between;gap:15px;ma
 @media (prefers-reduced-motion: reduce) {
   .connection-spinner { animation: none; }
 }
+
+.header-actions { display: flex; gap: 8px; }
